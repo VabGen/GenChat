@@ -1,0 +1,45 @@
+# docker-compose.yml
+
+# docker compose up -d
+# docker compose down
+# docker compose ps
+# docker compose logs -f
+# docker compose exec postgres psql -U genchat -d genchat
+# docker compose exec redis redis-cli
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: genchat-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: genchat
+      POSTGRES_PASSWORD: genchat_password
+      POSTGRES_DB: genchat
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U genchat -d genchat"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: genchat-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
