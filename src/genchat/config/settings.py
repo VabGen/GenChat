@@ -64,6 +64,32 @@ class Settings(BaseSettings):
         default=SecretStr("EMPTY"),
         description="API-ключ для embedding vLLM.",
     )
+    sed_mcp_enabled: bool = Field(
+        default=True,
+        description="Включить интеграцию с MCP-сервером СЭД (Streamable HTTP)",
+    )
+    sed_mcp_url: str = Field(
+        default="http://localhost:8098/mcp",
+        description="URL MCP-сервера СЭД (транспорт streamable_http)",
+    )
+    sed_mcp_timeout_sec: float = Field(
+        default=15.0,
+        ge=1.0,
+        le=120.0,
+        description="Таймаут ожидания ответа от MCP-сервера СЭД в секундах",
+    )
+    sed_base_url: str = Field(
+        default="http://127.0.0.1:8098",
+        description="Базовый URL сервера СЭД (без завершающего слэша), например http://127.0.0.1:8098 или https://edo.iba",
+    )
+    auth_cookie_name: str = Field(
+        default="genchat_session",
+        description="Имя HttpOnly cookie для хранения сессии СЭД",
+    )
+    auth_session_ttl_sec: int = Field(
+        default=60 * 60 * 24 * 14,
+        description="Время жизни локальной cookie-сессии (14 дней)",
+    )
 
 
 @lru_cache(maxsize=1)

@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from genchat.domain import (
@@ -436,6 +436,20 @@ class SqlAlchemyCorporateKnowledgeRepository:
             if doc.is_effective_on(target_date) and doc.acl.is_accessible_by(access):
                 allowed_ids.append(doc.id)
         return allowed_ids
+
+    async def delete_collection(self, collection_id: UUID) -> None:
+        stmt = delete(KnowledgeCollectionModel).where(
+            KnowledgeCollectionModel.id == collection_id
+        )
+        await self._session.execute(stmt)
+        await self._session.commit()
+
+    async def delete_document(self, document_id: UUID) -> None:
+        stmt = delete(KnowledgeDocumentModel).where(
+            KnowledgeDocumentModel.id == document_id
+        )
+        await self._session.execute(stmt)
+        await self._session.commit()
 
     @staticmethod
     def _to_collection_domain(

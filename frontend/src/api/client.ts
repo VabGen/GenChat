@@ -50,6 +50,7 @@ export async function uploadAttachment(file: File): Promise<AttachmentItem> {
 
   const response = await fetch(`${API_BASE_URL}/attachments`, {
     method: "POST",
+    credentials: "include",
     body: formData,
   });
 
@@ -59,7 +60,9 @@ export async function uploadAttachment(file: File): Promise<AttachmentItem> {
 export async function fetchAttachmentMeta(
   attachmentId: string,
 ): Promise<AttachmentItem> {
-  const response = await fetch(`${API_BASE_URL}/attachments/${attachmentId}`);
+  const response = await fetch(`${API_BASE_URL}/attachments/${attachmentId}`, {
+    credentials: "include",
+  });
   return parseJsonResponse<AttachmentItem>(response);
 }
 
@@ -71,20 +74,25 @@ export async function fetchSessions(
     limit: String(limit),
     offset: String(offset),
   });
-  const response = await fetch(`${API_BASE_URL}/chat/sessions?${params}`);
+  const response = await fetch(`${API_BASE_URL}/chat/sessions?${params}`, {
+    credentials: "include",
+  });
   return parseJsonResponse<SessionSummary[]>(response);
 }
 
 export async function fetchSessionDetail(
   sessionId: string,
 ): Promise<SessionDetail> {
-  const response = await fetch(`${API_BASE_URL}/chat/sessions/${sessionId}`);
+  const response = await fetch(`${API_BASE_URL}/chat/sessions/${sessionId}`, {
+    credentials: "include",
+  });
   return parseJsonResponse<SessionDetail>(response);
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/chat/sessions/${sessionId}`, {
     method: "DELETE",
+    credentials: "include",
   });
 
   if (!response.ok && response.status !== 204) {
@@ -96,8 +104,9 @@ export async function exportMessageToDocx(
   content: string,
   filename = "Ответ_на_обращение.docx",
 ): Promise<void> {
-  const response = await fetch("/api/v1/chat/export/docx", {
+  const response = await fetch(`${API_BASE_URL}/chat/export/docx`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content, filename }),
   });

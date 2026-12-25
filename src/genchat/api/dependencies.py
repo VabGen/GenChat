@@ -5,7 +5,7 @@ import base64
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Cookie, Depends, Header, Request
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +33,7 @@ from genchat.infrastructure import (
     SqlAlchemyCorporateKnowledgeRepository,
     SqlAlchemyKnowledgeRepository,
 )
+from genchat.infrastructure.auth import SedAuthService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
@@ -60,6 +61,11 @@ def get_generative_model(request: Request) -> ChatOpenAI:
 def get_embedding_model(request: Request) -> OpenAIEmbeddings:
     """Извлекает клиент Qwen3-Embedding-8B из состояния приложения."""
     return request.app.state.embedding_model
+
+
+def get_sed_auth_service(request: Request) -> SedAuthService:
+    """Извлекает BFF-сервис аутентификации СЭД из состояния приложения."""
+    return request.app.state.sed_auth_service
 
 
 def get_text_extractor(
@@ -213,9 +219,15 @@ SendMessageDep = Annotated[
 
 
 async def get_current_user_id(
+    auth_service: Annotated[SedAuthService, Depends(get_sed_auth_service)],
+    session_cookie: Annotated[str | None, Cookie(alias="genchat_session")] = None,
     x_user_id: Annotated[str | None, Header()] = None,
 ) -> str:
-    """Определяет ID текущего пользователя (заглушка до подключения JWT/SSO)."""
+    """Определяет ID текущего пользователя из BFF-сессии СЭД или заголовка."""
+    session = await auth_service.get_valid_session(session_cookie)
+    if session is not None:
+        return session.profile.id
+
     cleaned = (x_user_id or "").strip()
     return cleaned or "local-user"
 
@@ -224,11 +236,25 @@ CurrentUserIdDep = Annotated[str, Depends(get_current_user_id)]
 
 
 async def get_current_access_context(
-    user_id: CurrentUserIdDep,
+    auth_service: Annotated[SedAuthService, Depends(get_sed_auth_service)],
+    session_cookie: Annotated[str | None, Cookie(alias="genchat_session")] = None,
+    x_user_id: Annotated[str | None, Header()] = None,
     x_department_ids: Annotated[str | None, Header()] = None,
     x_user_roles: Annotated[str | None, Header()] = None,
 ) -> AccessContext:
-    """Формирует ACL-контекст пользователя из HTTP-заголовков."""
+    """Формирует ACL-контекст пользователя из активной сессии СЭД или заголовков."""
+    session = await auth_service.get_valid_session(session_cookie)
+    if session is not None:
+        prof = session.profile
+        raw_depts = [prof.department_id, *prof.subordinate_departments]
+        unique_depts = tuple(dict.fromkeys(d.strip() for d in raw_depts if d.strip()))
+        return AccessContext(
+            user_id=prof.id,
+            department_ids=unique_depts,
+            roles=tuple(prof.roles),
+        )
+
+    user_id = (x_user_id or "").strip() or "local-user"
     depts = tuple(d.strip() for d in (x_department_ids or "").split(",") if d.strip())
     roles = tuple(r.strip() for r in (x_user_roles or "").split(",") if r.strip())
     return AccessContext(

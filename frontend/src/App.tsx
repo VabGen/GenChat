@@ -10,12 +10,16 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchAuthState, loginWithSed, logoutFromSed } from "./api/auth";
 import { ChatInput } from "./components/ChatInput";
 import { KnowledgeStudio } from "./components/KnowledgeStudio";
 import { MessageList } from "./components/MessageList";
+import { ProfileModal } from "./components/ProfileModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { type AppTab, Sidebar } from "./components/Sidebar";
 import { useChat } from "./hooks/useChat";
+import type { AuthState } from "./types/auth";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
@@ -44,6 +48,7 @@ export function App() {
     activeTools,
     error,
     clearError,
+    loadSessions,
     selectSession,
     startNewChat,
     removeSession,
@@ -59,8 +64,29 @@ export function App() {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isFilesPopoverOpen, setIsFilesPopoverOpen] = useState(false);
 
+  const [authState, setAuthState] = useState<AuthState>({
+    authenticated: false,
+    user: null,
+    sed_base_url: "http://127.0.0.1:8098",
+  });
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const activeSession = sessions.find((s) => s.id === activeSessionId);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const state = await fetchAuthState();
+      setAuthState(state);
+    } catch {
+      // Остаёмся в гостевом режиме, если проверка недоступна
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -76,6 +102,24 @@ export function App() {
     }
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isFilesPopoverOpen]);
+
+  const handleLogin = async (login: string, password: string) => {
+    const newState = await loginWithSed(login, password);
+    setAuthState(newState);
+    startNewChat();
+    await loadSessions();
+  };
+
+  const handleLogout = async () => {
+    await logoutFromSed();
+    setAuthState((prev) => ({
+      ...prev,
+      authenticated: false,
+      user: null,
+    }));
+    startNewChat();
+    await loadSessions();
+  };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -117,6 +161,7 @@ export function App() {
           sessions={sessions}
           activeSessionId={activeSessionId}
           isOpen={isSidebarOpen}
+          authState={authState}
           onToggle={() => setIsSidebarOpen((prev) => !prev)}
           onSelectSession={(id) => {
             setIsFilesPopoverOpen(false);
@@ -127,6 +172,8 @@ export function App() {
             startNewChat();
           }}
           onDeleteSession={(id) => void removeSession(id)}
+          onOpenProfile={() => setIsProfileModalOpen(true)}
+          onOpenSettings={() => setIsSettingsModalOpen(true)}
         />
 
         <main className="flex-1 h-full flex flex-col min-w-0 relative">
@@ -287,6 +334,20 @@ export function App() {
             </>
           )}
         </main>
+
+        <ProfileModal
+          isOpen={isProfileModalOpen}
+          authState={authState}
+          onClose={() => setIsProfileModalOpen(false)}
+          onLogin={handleLogin}
+          onLogout={handleLogout}
+        />
+
+        <SettingsModal
+          isOpen={isSettingsModalOpen}
+          sedBaseUrl={authState.sed_base_url}
+          onClose={() => setIsSettingsModalOpen(false)}
+        />
 
         <AnimatePresence>
           {isDraggingOver && activeTab === "chat" && (

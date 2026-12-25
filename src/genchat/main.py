@@ -23,12 +23,14 @@ from genchat.infrastructure import (
     LlmQueryRouter,
     LlmRetrievalEvaluator,
     LocalFileStorage,
+    SedMcpToolkitProvider,
     SqlAlchemyAttachmentRepository,
     SqlAlchemyCorporateKnowledgeRepository,
     SqlAlchemyKnowledgeRepository,
     create_embedding_model,
     create_generative_model,
 )
+from genchat.infrastructure.auth import SedAuthService
 
 
 @asynccontextmanager
@@ -40,6 +42,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     file_storage = LocalFileStorage(settings.storage_dir)
     generative_model = create_generative_model(settings)
     embedding_model = create_embedding_model(settings)
+    sed_auth_service = SedAuthService(
+        sed_base_url=settings.sed_base_url,
+        storage_dir=settings.storage_dir,
+    )
 
     query_router = LlmQueryRouter(generative_model)
     retrieval_evaluator = LlmRetrievalEvaluator(generative_model)
@@ -76,6 +82,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with db_manager.session() as db_session:
             yield SqlAlchemyAttachmentRepository(db_session)
 
+    sed_mcp_provider = SedMcpToolkitProvider(
+        mcp_url=settings.sed_mcp_url,
+        enabled=settings.sed_mcp_enabled,
+        timeout_sec=settings.sed_mcp_timeout_sec,
+        auth_service=sed_auth_service,
+    )
+
     chat_agent = DeepChatAgent(
         model=generative_model,
         storage=file_storage,
@@ -83,12 +96,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         corporate_search_factory=corporate_search_factory,
         docx_builder=docx_builder,
         attachment_repo_factory=attachment_repo_factory,
+        sed_mcp_provider=sed_mcp_provider,
     )
 
     app.state.db_manager = db_manager
     app.state.file_storage = file_storage
     app.state.generative_model = generative_model
     app.state.embedding_model = embedding_model
+    app.state.sed_auth_service = sed_auth_service
     app.state.chat_agent = chat_agent
 
     try:
@@ -123,6 +138,10 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(v1_router, prefix="/api")
+
+    @app.get("/", include_in_schema=False)
+    async def root() -> dict[str, str]:
+        return {"status": "ok"}
 
     @app.get("/health", tags=["System"])
     async def health_check() -> dict[str, str]:

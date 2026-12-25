@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from genchat.application.interfaces import (
     CorporateKnowledgeRepository,
@@ -53,6 +53,7 @@ class PublishKnowledgeDocumentCommand:
     effective_to: date | None = None
     supersedes_document_id: UUID | None = None
     acl: AclPolicy | None = None
+    document_id: UUID | None = None
 
 
 class PublishKnowledgeDocumentUseCase:
@@ -99,6 +100,7 @@ class PublishKnowledgeDocumentUseCase:
             )
 
         document = KnowledgeDocument(
+            id=command.document_id or uuid7(),
             collection_id=collection.id,
             attachment_id=command.attachment.id,
             title=command.title.strip() or command.attachment.filename,

@@ -18,12 +18,14 @@ from fastapi import (
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
 from genchat.api.dependencies import (
+    AttachmentRepoDep,
     CorporateKnowledgeRepoDep,
     CurrentUserIdDep,
     UploadAttachmentDep,
     get_current_access_context,
     get_db_manager,
     get_embedding_model,
+    get_file_storage,
     get_generative_model,
 )
 from genchat.api.schemas import (
@@ -36,6 +38,8 @@ from genchat.api.schemas import (
     KnowledgeStatusLiteral,
 )
 from genchat.application import (
+    AttachmentRepository,
+    FileStorage,
     PublishKnowledgeDocumentCommand,
     PublishKnowledgeDocumentUseCase,
     UploadAttachmentCommand,
@@ -44,6 +48,7 @@ from genchat.domain import (
     AccessContext,
     AclPolicy,
     Attachment,
+    DomainValidationError,
     EntityNotFoundError,
     KnowledgeCollection,
     KnowledgeDocument,
@@ -60,6 +65,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/knowledge", tags=["Corporate Knowledge Base"])
 
 AccessContextDep = Annotated[AccessContext, Depends(get_current_access_context)]
+FileStorageDep = Annotated[FileStorage, Depends(get_file_storage)]
 
 
 def _to_collection_response(item: KnowledgeCollection) -> KnowledgeCollectionResponse:
@@ -117,6 +123,30 @@ def _to_document_response(item: KnowledgeDocument) -> KnowledgeDocumentResponse:
         created_at=item.created_at,
         updated_at=item.updated_at,
     )
+
+
+async def _cleanup_attachments(
+    *,
+    attachment_ids: list[UUID],
+    attachment_repo: AttachmentRepository,
+    storage: FileStorage,
+) -> None:
+    """Удаляет физические файлы с диска и записи вложений из БД."""
+    unique_ids = list(dict.fromkeys(attachment_ids))
+    if not unique_ids:
+        return
+
+    attachments = await attachment_repo.get_many_by_ids(unique_ids)
+    for att in attachments:
+        try:
+            await storage.delete(att.storage_path)
+        except OSError as exc:
+            logger.warning(
+                "Не удалось удалить файл '%s' с диска при очистке БЗ: %s",
+                att.storage_path,
+                exc,
+            )
+        await attachment_repo.delete(att.id)
 
 
 async def _run_background_publish(
@@ -202,7 +232,6 @@ async def list_documents(
     domain_type: Annotated[KnowledgeDomainLiteral | None, Query()] = None,
     doc_status: Annotated[KnowledgeStatusLiteral | None, Query(alias="status")] = None,
 ) -> list[KnowledgeDocumentResponse]:
-
     docs = await corporate_repo.list_documents(
         access=access,
         collection_id=collection_id,
@@ -259,17 +288,33 @@ async def upload_knowledge_document(
         required_clearance=collection.acl.required_clearance,
     )
 
-    command = PublishKnowledgeDocumentCommand(
+    draft_doc = KnowledgeDocument(
         collection_id=collection.id,
-        attachment=attachment,
-        raw_content=raw_content,
+        attachment_id=attachment.id,
         title=title.strip() or attachment.filename,
+        domain_type=collection.domain_type,
         owner_id=user_id,
         doc_number=doc_number.strip() if doc_number else None,
+        status="draft",
         effective_from=effective_from,
         effective_to=effective_to,
         supersedes_document_id=supersedes_document_id,
         acl=acl,
+    )
+    saved_draft = await corporate_repo.save_document(draft_doc)
+
+    command = PublishKnowledgeDocumentCommand(
+        collection_id=collection.id,
+        attachment=attachment,
+        raw_content=raw_content,
+        title=saved_draft.title,
+        owner_id=user_id,
+        doc_number=saved_draft.doc_number,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        supersedes_document_id=supersedes_document_id,
+        acl=acl,
+        document_id=saved_draft.id,
     )
 
     background_tasks.add_task(
@@ -280,20 +325,7 @@ async def upload_knowledge_document(
         embeddings=embeddings,
     )
 
-    draft_preview = KnowledgeDocument(
-        collection_id=collection.id,
-        attachment_id=attachment.id,
-        title=command.title,
-        domain_type=collection.domain_type,
-        owner_id=user_id,
-        doc_number=command.doc_number,
-        status="draft",
-        effective_from=effective_from,
-        effective_to=effective_to,
-        supersedes_document_id=supersedes_document_id,
-        acl=acl,
-    )
-    return _to_document_response(draft_preview)
+    return _to_document_response(saved_draft)
 
 
 @router.patch(
@@ -311,3 +343,59 @@ async def archive_knowledge_document(
     doc.status = "archived"
     saved = await corporate_repo.save_document(doc)
     return _to_document_response(saved)
+
+
+@router.delete(
+    "/collections/{collection_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Удалить коллекцию Базы Знаний вместе со всеми документами и файлами",
+)
+async def delete_collection(
+    collection_id: UUID,
+    access: AccessContextDep,
+    corp_repo: CorporateKnowledgeRepoDep,
+    attachment_repo: AttachmentRepoDep,
+    storage: FileStorageDep,
+) -> None:
+    collection = await corp_repo.get_collection(collection_id)
+    if collection is None:
+        raise EntityNotFoundError("KnowledgeCollection", collection_id)
+    if not collection.acl.is_public and collection.owner_id != access.user_id:
+        raise DomainValidationError("Нет прав на удаление чужой приватной коллекции.")
+
+    docs = await corp_repo.list_documents(access=access, collection_id=collection_id)
+    attachment_ids = [doc.attachment_id for doc in docs]
+
+    await corp_repo.delete_collection(collection_id)
+    await _cleanup_attachments(
+        attachment_ids=attachment_ids,
+        attachment_repo=attachment_repo,
+        storage=storage,
+    )
+
+
+@router.delete(
+    "/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Полностью удалить документ из Базы Знаний вместе с файлом на диске",
+)
+async def delete_document(
+    document_id: UUID,
+    access: AccessContextDep,
+    corp_repo: CorporateKnowledgeRepoDep,
+    attachment_repo: AttachmentRepoDep,
+    storage: FileStorageDep,
+) -> None:
+    document = await corp_repo.get_document(document_id)
+    if document is None:
+        raise EntityNotFoundError("KnowledgeDocument", document_id)
+    if not document.acl.is_public and document.owner_id != access.user_id:
+        raise DomainValidationError("Нет прав на удаление чужой приватного документа.")
+
+    attachment_id = document.attachment_id
+    await corp_repo.delete_document(document_id)
+    await _cleanup_attachments(
+        attachment_ids=[attachment_id],
+        attachment_repo=attachment_repo,
+        storage=storage,
+    )

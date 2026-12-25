@@ -161,3 +161,33 @@ class ExportDocxRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=64_000)
     filename: str = Field(default="Ответ_на_обращение.docx", max_length=255)
     collection_id: UUID | None = None
+
+
+class SedLoginRequest(BaseModel):
+    """Запрос на вход по логину и паролю СЭД."""
+
+    login: str = Field(..., min_length=1, max_length=255)
+    password: str = Field(..., min_length=1, max_length=512)
+
+
+class SedUserProfileResponse(BaseModel):
+    """Профиль сотрудника СЭД."""
+
+    id: str
+    login: str
+    full_name: str
+    display_name: str
+    initials: str
+    email: str = ""
+    department_id: str = ""
+    department_name: str = ""
+    post_name: str = ""
+    org_id: str = ""
+
+
+class AuthStateResponse(BaseModel):
+    """Текущий статус аутентификации (Гость или сотрудник СЭД)."""
+
+    authenticated: bool
+    user: SedUserProfileResponse | None = None
+    sed_base_url: str

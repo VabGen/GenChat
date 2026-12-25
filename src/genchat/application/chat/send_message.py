@@ -11,6 +11,7 @@ from genchat.application.interfaces import (
     ChatSessionRepository,
 )
 from genchat.domain import (
+    AccessContext,
     ChatMessage,
     ChatSession,
     DomainValidationError,
@@ -26,6 +27,8 @@ class SendMessageCommand:
     content: str
     session_id: UUID | None = None
     attachment_ids: tuple[UUID, ...] = ()
+    access_context: AccessContext | None = None
+    session_cookie: str | None = None
 
 
 class SendMessageUseCase:
@@ -63,7 +66,6 @@ class SendMessageUseCase:
         session.add_message(user_message)
         await self._session_repository.save(session)
 
-        # Сообщаем клиенту ID активной сессии до начала генерации токенов
         yield AgentStreamEvent(
             type="status",
             content="session_ready",
@@ -82,6 +84,8 @@ class SendMessageUseCase:
             session_id=session.id,
             messages=session.messages,
             attachments=ready_attachments,
+            access_context=command.access_context,
+            session_cookie=command.session_cookie,
         ):
             if event.type == "token":
                 assistant_chunks.append(event.content)

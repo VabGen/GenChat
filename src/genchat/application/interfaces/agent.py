@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
-from genchat.domain import Attachment, ChatMessage
+from genchat.domain import AccessContext, Attachment, ChatMessage
 
 AgentEventType = Literal[
     "status",
@@ -28,14 +28,12 @@ class AgentStreamEvent:
 
 
 class ChatAgent(Protocol):
-    """Контракт AI-агента для обработки сообщений и работы с прикреплёнными файлами."""
-
     def stream_response(
         self,
         *,
         session_id: UUID,
         messages: list[ChatMessage],
         attachments: list[Attachment],
-    ) -> AsyncIterator[AgentStreamEvent]:
-        """Запускает агента и возвращает асинхронный поток событий генерации."""
-        ...
+        access_context: AccessContext | None = None,
+        session_cookie: str | None = None,
+    ) -> AsyncIterator[AgentStreamEvent]: ...

@@ -56,8 +56,6 @@ class LocalFileStorage:
 
         return await asyncio.to_thread(target_path.read_bytes)
 
-
-
     async def delete(self, storage_path: str) -> None:
         """Удаляет файл с диска, если он существует."""
         target_path = self._resolve_safe_path(Path(storage_path))

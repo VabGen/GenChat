@@ -25,6 +25,7 @@ from genchat.infrastructure.ai.payloads import (
     build_virtual_files,
 )
 from genchat.infrastructure.ai.tools import build_knowledge_tools
+from genchat.infrastructure.mcp import SedMcpToolkitProvider
 from genchat.infrastructure.storage import (
     IMAGE_CONTENT_TYPES,
     DocxDocumentBuilder,
@@ -51,6 +52,8 @@ DEFAULT_SYSTEM_PROMPT = """Ты — интеллектуальный AI-асси
    - Не пиши пользователю промежуточные комментарии о вызове инструментов — сразу вызывай инструмент, а затем формируй итоговый ответ.
 4. **Создание файла Word (.docx):**
    - Если пользователь явно просит сформировать, создать или скачать документ в формате Word (`.docx`), вызови `create_word_document` (передав чистовой текст документа без служебной карточки источников) и включи в итоговый ответ возвращённую ссылку для скачивания.
+5. **Интеграция с СЭД (внешние инструменты MCP):**
+   - Для проверки данных в учётных системах и СЭД (остатки, карточки документов, статусы согласования и др.) используй доступные инструменты СЭД (например, `checkStock` и другие подключённые MCP-инструменты).
 
 Правила оформления ответа (обязательно):
 - Структурируй ответ с помощью подзаголовков (`###`), нумерованных и маркированных списков.
@@ -108,6 +111,7 @@ class DeepChatAgent:
         corporate_search_factory: CorporateSearchUseCaseFactory | None = None,
         docx_builder: DocxDocumentBuilder | None = None,
         attachment_repo_factory: AttachmentRepoFactory | None = None,
+        sed_mcp_provider: SedMcpToolkitProvider | None = None,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     ) -> None:
         self._model = model
@@ -116,6 +120,7 @@ class DeepChatAgent:
         self._corporate_search_factory = corporate_search_factory
         self._docx_builder = docx_builder
         self._attachment_repo_factory = attachment_repo_factory
+        self._sed_mcp_provider = sed_mcp_provider
         self._system_prompt = system_prompt
 
     async def stream_response(
@@ -125,6 +130,7 @@ class DeepChatAgent:
         messages: list[ChatMessage],
         attachments: list[Attachment],
         access_context: AccessContext | None = None,
+        session_cookie: str | None = None,
     ) -> AsyncIterator[AgentStreamEvent]:
         """Запускает deepagent и транслирует рассуждения, шаги и итоговый ответ."""
         lc_messages = await build_langchain_messages(
@@ -161,13 +167,25 @@ class DeepChatAgent:
                 else []
             )
 
+            sed_tools = (
+                await self._sed_mcp_provider.get_tools_for_user(
+                    access_context,
+                    session_cookie=session_cookie,
+                )
+                if self._sed_mcp_provider is not None
+                else []
+            )
+
+            all_tools = [*kb_tools, *sed_tools]
+
             graph = create_deep_agent(
                 model=self._model,
-                tools=kb_tools or None,
+                tools=all_tools or None,
                 system_prompt=self._system_prompt,
             )
             async for event in self._run_graph_stream(graph, agent_input, config):
                 yield event
+
         except Exception as exc:
             yield AgentStreamEvent(
                 type="error",

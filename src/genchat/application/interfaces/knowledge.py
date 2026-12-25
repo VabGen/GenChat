@@ -157,6 +157,14 @@ class CorporateKnowledgeRepository(Protocol):
         """Извлекает профили оформления (Word .docx и речевой стиль) из эталонов и инструкций."""
         ...
 
+    async def delete_collection(self, collection_id: UUID) -> None:
+        """Удаляет коллекцию и все связанные с ней документы и индексы."""
+        ...
+
+    async def delete_document(self, document_id: UUID) -> None:
+        """Удаляет документ Базы Знаний и все его чанки, связи и правила."""
+        ...
+
 
 class KnowledgeIngestionService(Protocol):
     """Порт фонового конвейера контекстной индексации (Столп 1)."""

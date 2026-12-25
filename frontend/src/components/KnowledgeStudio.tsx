@@ -8,6 +8,7 @@ import {
   Loader2,
   Lock,
   Sparkles,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -15,6 +16,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveKnowledgeDocument,
   createKnowledgeCollection,
+  deleteKnowledgeCollection,
+  deleteKnowledgeDocument,
   fetchKnowledgeCollections,
   fetchKnowledgeDocuments,
   uploadKnowledgeDocument,
@@ -104,7 +107,13 @@ export function KnowledgeStudio() {
   const loadDocuments = useCallback(async (collectionId: string) => {
     try {
       const docs = await fetchKnowledgeDocuments({ collectionId });
-      setDocuments(docs);
+      setDocuments((prev) => {
+        const serverIds = new Set(docs.map((d) => d.id));
+        const pendingLocalDrafts = prev.filter(
+          (d) => d.status === "draft" && !serverIds.has(d.id),
+        );
+        return [...pendingLocalDrafts, ...docs];
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -218,6 +227,50 @@ export function KnowledgeStudio() {
         err instanceof Error
           ? err.message
           : "Не удалось архивировать документ.",
+      );
+    }
+  };
+
+  const handleDeleteCollection = async (
+    e: React.MouseEvent,
+    col: KnowledgeCollection,
+  ) => {
+    e.stopPropagation();
+    const confirmed = window.confirm(
+      `Удалить коллекцию «${col.name}» вместе со всеми документами и индексами? Это действие необратимо.`,
+    );
+    if (!confirmed) return;
+
+    setError(null);
+    try {
+      await deleteKnowledgeCollection(col.id);
+      setCollections((prev) => {
+        const next = prev.filter((item) => item.id !== col.id);
+        if (selectedCollectionId === col.id) {
+          setSelectedCollectionId(next[0]?.id ?? null);
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось удалить коллекцию.",
+      );
+    }
+  };
+
+  const handleDeleteDocument = async (doc: KnowledgeDocument) => {
+    const confirmed = window.confirm(
+      `Удалить документ «${doc.title || "Без названия"}» из Базы Знаний вместе с его индексами?`,
+    );
+    if (!confirmed) return;
+
+    setError(null);
+    try {
+      await deleteKnowledgeDocument(doc.id);
+      setDocuments((prev) => prev.filter((item) => item.id !== doc.id));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось удалить документ.",
       );
     }
   };
@@ -389,11 +442,10 @@ export function KnowledgeStudio() {
                 const isSelected = col.id === selectedCollectionId;
                 const meta = DOMAIN_META[col.domain_type];
                 return (
-                  <button
+                  <div
                     key={col.id}
-                    type="button"
                     onClick={() => setSelectedCollectionId(col.id)}
-                    className={`w-full text-left p-3.5 rounded-2xl transition-all cursor-pointer border ${
+                    className={`group w-full text-left p-3.5 rounded-2xl transition-all cursor-pointer border ${
                       isSelected
                         ? "apple-glass border-blue-500/40 shadow-sm"
                         : "bg-black/3 dark:bg-white/4 border-transparent hover:bg-black/6 dark:hover:bg-white/8"
@@ -403,9 +455,20 @@ export function KnowledgeStudio() {
                       <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-500/12 text-blue-600 dark:text-blue-400">
                         {meta.badge}
                       </span>
-                      {!col.acl.is_public && (
-                        <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!col.acl.is_public && (
+                          <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Удалить коллекцию"
+                          onClick={(e) => void handleDeleteCollection(e, col)}
+                          title="Удалить коллекцию"
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-neutral-400 hover:text-red-500 hover:bg-red-500/10 transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <p className="text-sm font-semibold truncate">{col.name}</p>
                     {col.description && (
@@ -413,7 +476,7 @@ export function KnowledgeStudio() {
                         {col.description}
                       </p>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -573,11 +636,21 @@ export function KnowledgeStudio() {
                                     aria-label="Перевести в архив"
                                     onClick={() => void handleArchive(doc.id)}
                                     title="Перевести в архив"
-                                    className="p-1.5 rounded-xl text-neutral-400 hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                                    className="p-1.5 rounded-xl text-neutral-400 hover:text-amber-600 hover:bg-amber-500/10 cursor-pointer"
                                   >
                                     <Archive className="w-3.5 h-3.5" />
                                   </button>
                                 )}
+
+                                <button
+                                  type="button"
+                                  aria-label="Удалить документ"
+                                  onClick={() => void handleDeleteDocument(doc)}
+                                  title="Удалить документ"
+                                  className="p-1.5 rounded-xl text-neutral-400 hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               </div>
                             </div>
 

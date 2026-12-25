@@ -24,7 +24,9 @@ async function parseError(response: Response): Promise<never> {
 export async function fetchKnowledgeCollections(): Promise<
   KnowledgeCollection[]
 > {
-  const response = await fetch(`${API_BASE}/collections`);
+  const response = await fetch(`${API_BASE}/collections`, {
+    credentials: "include",
+  });
   if (!response.ok) return parseError(response);
   return (await response.json()) as KnowledgeCollection[];
 }
@@ -34,6 +36,7 @@ export async function createKnowledgeCollection(
 ): Promise<KnowledgeCollection> {
   const response = await fetch(`${API_BASE}/collections`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -50,7 +53,9 @@ export async function fetchKnowledgeDocuments(params?: {
   if (params?.domainType) query.set("domain_type", params.domainType);
 
   const suffix = query.toString() ? `?${query.toString()}` : "";
-  const response = await fetch(`${API_BASE}/documents${suffix}`);
+  const response = await fetch(`${API_BASE}/documents${suffix}`, {
+    credentials: "include",
+  });
   if (!response.ok) return parseError(response);
   return (await response.json()) as KnowledgeDocument[];
 }
@@ -79,6 +84,7 @@ export async function uploadKnowledgeDocument(params: {
 
   const response = await fetch(`${API_BASE}/documents`, {
     method: "POST",
+    credentials: "include",
     body: formData,
   });
   if (!response.ok) return parseError(response);
@@ -90,7 +96,32 @@ export async function archiveKnowledgeDocument(
 ): Promise<KnowledgeDocument> {
   const response = await fetch(`${API_BASE}/documents/${documentId}/archive`, {
     method: "PATCH",
+    credentials: "include",
   });
   if (!response.ok) return parseError(response);
   return (await response.json()) as KnowledgeDocument;
+}
+
+export async function deleteKnowledgeCollection(
+  collectionId: string,
+): Promise<void> {
+  const response = await fetch(`${API_BASE}/collections/${collectionId}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!response.ok && response.status !== 204) {
+    return parseError(response);
+  }
+}
+
+export async function deleteKnowledgeDocument(
+  documentId: string,
+): Promise<void> {
+  const response = await fetch(`${API_BASE}/documents/${documentId}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!response.ok && response.status !== 204) {
+    return parseError(response);
+  }
 }

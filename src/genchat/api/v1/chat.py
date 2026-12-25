@@ -8,7 +8,7 @@ from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Cookie, Depends, Query, status
 from fastapi.responses import Response, StreamingResponse
 from langchain_openai import ChatOpenAI
 
@@ -43,7 +43,9 @@ SSE_HEARTBEAT_INTERVAL_SEC = 10.0
 async def stream_chat_message(
     payload: SendMessageRequest,
     user_id: CurrentUserIdDep,
+    access: Annotated[AccessContext, Depends(get_current_access_context)],
     use_case: SendMessageDep,
+    session_cookie: Annotated[str | None, Cookie(alias="genchat_session")] = None,
 ) -> StreamingResponse:
     """Запускает сценарий генерации ответа и стримит события с SSE Heartbeat."""
     command = SendMessageCommand(
@@ -51,6 +53,8 @@ async def stream_chat_message(
         content=payload.content,
         session_id=payload.session_id,
         attachment_ids=payload.attachment_ids,
+        access_context=access,
+        session_cookie=session_cookie,
     )
 
     async def event_generator() -> AsyncIterator[str]:

@@ -125,13 +125,18 @@ class DocxStyleExtractor:
         font_size_pt = 14.0
         line_spacing = 1.15
 
-        normal_style = doc.styles.get("Normal")
+        try:
+            normal_style = doc.styles["Normal"]
+        except KeyError:
+            normal_style = None
+
         if normal_style is not None:
-            if normal_style.font and normal_style.font.name:
-                font_family = normal_style.font.name
-            if normal_style.font and normal_style.font.size:
-                font_size_pt = round(float(normal_style.font.size.pt), 1)
-            pf = normal_style.paragraph_format
+            style_font = getattr(normal_style, "font", None)
+            if style_font and style_font.name:
+                font_family = style_font.name
+            if style_font and style_font.size:
+                font_size_pt = round(float(style_font.size.pt), 1)
+            pf = getattr(normal_style, "paragraph_format", None)
             if pf and isinstance(pf.line_spacing, int | float):
                 line_spacing = round(float(pf.line_spacing), 2)
 

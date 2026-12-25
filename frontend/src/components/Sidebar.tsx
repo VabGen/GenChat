@@ -1,11 +1,17 @@
 import {
+  ChevronUp,
   Database,
   MessageSquare,
   PanelLeftClose,
   Plus,
+  Settings,
   Trash2,
+  User,
+  UserCircle,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import type { AuthState } from "../types/auth";
 import type { SessionSummary } from "../types/chat";
 
 export type AppTab = "chat" | "knowledge";
@@ -16,10 +22,13 @@ interface SidebarProps {
   sessions: SessionSummary[];
   activeSessionId: string | null;
   isOpen: boolean;
+  authState: AuthState;
   onToggle: () => void;
   onSelectSession: (sessionId: string) => void;
   onNewChat: () => void;
   onDeleteSession: (sessionId: string) => void;
+  onOpenProfile: () => void;
+  onOpenSettings: () => void;
 }
 
 export function Sidebar({
@@ -28,11 +37,34 @@ export function Sidebar({
   sessions,
   activeSessionId,
   isOpen,
+  authState,
   onToggle,
   onSelectSession,
   onNewChat,
   onDeleteSession,
+  onOpenProfile,
+  onOpenSettings,
 }: SidebarProps) {
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        userMenuRef.current &&
+        !userMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    if (isUserMenuOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isUserMenuOpen]);
+
+  const user = authState.user;
+
   return (
     <AnimatePresence initial={false}>
       {isOpen && (
@@ -142,6 +174,83 @@ export function Sidebar({
                 );
               })
             )}
+          </div>
+
+          <div
+            ref={userMenuRef}
+            className="relative p-3 border-t border-black/5 dark:border-white/10"
+          >
+            <AnimatePresence>
+              {isUserMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute left-3 right-3 bottom-full mb-2 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-2xl border border-black/10 dark:border-white/12 shadow-xl rounded-2xl p-1.5 z-50 space-y-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUserMenuOpen(false);
+                      onOpenProfile();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    <UserCircle className="w-4 h-4 text-blue-500 shrink-0" />
+                    <span>Профиль</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUserMenuOpen(false);
+                      onOpenSettings();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-neutral-500 shrink-0" />
+                    <span>Настройки</span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <button
+              type="button"
+              onClick={() => setIsUserMenuOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2.5 p-2 rounded-2xl hover:bg-black/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {user ? (
+                  <div className="relative w-9 h-9 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center shrink-0 shadow-xs">
+                    <span>{user.initials}</span>
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-neutral-900" />
+                  </div>
+                ) : (
+                  <div className="w-9 h-9 rounded-full border border-dashed border-neutral-400/60 bg-black/3 dark:bg-white/5 text-neutral-400 flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4" />
+                  </div>
+                )}
+
+                <div className="min-w-0 text-left">
+                  <p className="text-xs font-semibold truncate text-neutral-800 dark:text-neutral-100">
+                    {user ? user.display_name : "Гость"}
+                  </p>
+                  <p className="text-[11px] text-neutral-500 truncate">
+                    {user
+                      ? user.post_name || `@${user.login}`
+                      : "Нажмите для входа"}
+                  </p>
+                </div>
+              </div>
+
+              <ChevronUp
+                className={`w-4 h-4 text-neutral-400 shrink-0 transition-transform ${
+                  isUserMenuOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
           </div>
         </motion.aside>
       )}

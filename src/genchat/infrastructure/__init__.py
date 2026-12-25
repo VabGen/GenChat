@@ -9,6 +9,7 @@ from genchat.infrastructure.ai import (
     create_embedding_model,
     create_generative_model,
 )
+from genchat.infrastructure.mcp import SedMcpToolkitProvider
 from genchat.infrastructure.persistence import (
     AttachmentModel,
     Base,
@@ -56,6 +57,7 @@ __all__ = [
     "LlmRetrievalEvaluator",
     "LocalFileStorage",
     "LogicalRuleModel",
+    "SedMcpToolkitProvider",
     "SqlAlchemyAttachmentRepository",
     "SqlAlchemyChatSessionRepository",
     "SqlAlchemyCorporateKnowledgeRepository",

@@ -1,0 +1,29 @@
+{
+  "21a0f477-fb28-4bb0-b4a1-d3358b4bbe5f": {
+    "access_token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjMmIwZWEyZS0zMzJjLTRjYjktYjEwMi1jYmYxY2JlNTMxMmIiLCJpZCI6ImMyYjBlYTJlLTMzMmMtNGNiOS1iMTAyLWNiZjFjYmU1MzEyYiIsIm9yZ0lkIjoiMTE0IiwiYXV0aFR5cGUiOiJCQVNJQyIsInRva2VuVHlwZSI6IkFDQ0VTUyIsImlhdCI6MTc5ODExODQxNiwiZXhwIjoxNzk5OTE4NDExLCJsb2dpbiI6ImFkbWluIn0.CnURkGqTK8gcz-XJC2C_UUmL-IDWGT9iLb54HG2e9Ig",
+    "refresh_token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjMmIwZWEyZS0zMzJjLTRjYjktYjEwMi1jYmYxY2JlNTMxMmIiLCJqdGkiOiIyNGM5MTE0My1kOTM5LTQ3OWUtYjk5YS0yNjNjYzVkNTY2MDgiLCJpZCI6ImMyYjBlYTJlLTMzMmMtNGNiOS1iMTAyLWNiZjFjYmU1MzEyYiIsIm9yZ0lkIjoiMTE0IiwiYXV0aFR5cGUiOiJCQVNJQyIsInRva2VuVHlwZSI6IlJFRlJFU0giLCJmYW1pbHlJZCI6IjU3YmU3ODc3LTRmYzMtNGEwMS04MTcxLWI3ZWM0ZTAxNTc0ZSIsImlhdCI6MTc5ODExODQxNiwiZXhwIjoxNzk5OTE4NDExLCJzb3VyY2VVcGRhdGVBdCI6MTc2NTIwMzg3MTQ3MiwibG9naW4iOiJhZG1pbiJ9.XtLw_fgWiU1vm2NSIkYG9-H1v6YzeXakaDtRIjO9yaI",
+    "profile": {
+      "id": "c2b0ea2e-332c-4cb9-b102-cbf1cbe5312b",
+      "login": "admin",
+      "first_name": "Анатолий",
+      "last_name": "Хомиченок",
+      "middle_name": "Владимирович",
+      "email": "ABazhenava@mdait.by",
+      "department_id": "a4dbc305-75b9-11ef-ab73-f732b355666e",
+      "department_name": "Пользователи из AD MDA",
+      "post_name": "Генеральный директор",
+      "org_id": "114",
+      "roles": [
+        "fb9a5e55-456b-4d89-9339-613343c4d213",
+        "ec7cf31f-768b-4460-b667-80981b9579eb",
+        "7f100f28-2185-46cb-a6e0-7d031f3e8127",
+        "5efd09a9-916f-41ed-abb9-ad3a68a00bd9"
+      ],
+      "subordinate_departments": [
+        "263341b7-bb01-11f0-97dc-af48e999d31a",
+        "719c3148-564c-11f0-9fcb-db66d29fc47d"
+      ]
+    },
+    "updated_at": 1798118417.0514266
+  }
+}

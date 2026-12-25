@@ -31,8 +31,12 @@ function mapToolNameToLabel(toolName: string): string {
       return "Ищу нормы и инструкции в Базе Знаний";
     case "prepare_correspondence_reply":
       return "Подбираю нормативную базу и образцы стиля писем";
+    case "create_word_document":
+      return "Формирую файл Word (.docx) по стандартам оформления";
+    case "checkStock":
+      return "Проверяю остатки и данные в СЭД";
     default:
-      return "Обрабатываю данные запроса";
+      return `Обращаюсь к системе СЭД (${toolName})`;
   }
 }
 
@@ -386,6 +390,7 @@ export function useChat() {
     activeTools,
     error,
     clearError: () => setError(null),
+    loadSessions,
     selectSession,
     startNewChat,
     removeSession,
