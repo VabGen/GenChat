@@ -10,9 +10,11 @@ from genchat.domain import AccessContext, Attachment, ChatMessage
 AgentEventType = Literal[
     "status",
     "thinking",
-    "token",
     "tool_call",
     "tool_result",
+    "choice_card",
+    "quick_replies",
+    "token",
     "done",
     "error",
 ]
@@ -20,7 +22,7 @@ AgentEventType = Literal[
 
 @dataclass(frozen=True, slots=True)
 class AgentStreamEvent:
-    """Унифицированное событие потоковой генерации от AI-агента."""
+    """Событие потоковой генерации ответа от AI-агента."""
 
     type: AgentEventType
     content: str = ""
@@ -28,6 +30,8 @@ class AgentStreamEvent:
 
 
 class ChatAgent(Protocol):
+    """Контракт AI-агента (реализуется через deepagents в слое infrastructure)."""
+
     def stream_response(
         self,
         *,
@@ -36,4 +40,6 @@ class ChatAgent(Protocol):
         attachments: list[Attachment],
         access_context: AccessContext | None = None,
         session_cookie: str | None = None,
-    ) -> AsyncIterator[AgentStreamEvent]: ...
+    ) -> AsyncIterator[AgentStreamEvent]:
+        """Генерирует ответ потоком событий (рассуждения, вызовы инструментов, UI-карточки, токены)."""
+        ...

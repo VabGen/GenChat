@@ -13,7 +13,12 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { exportMessageToDocx } from "../api/client";
-import type { ActiveToolStatus, ChatMessageItem } from "../types/chat";
+import type {
+  ActiveToolStatus,
+  ChatMessageItem,
+  ChoiceSubmission,
+} from "../types/chat";
+import { ChoiceCardWidget } from "./ChoiceCardWidget";
 import { ThinkingAccordion } from "./ThinkingAccordion";
 
 interface MessageListProps {
@@ -23,6 +28,7 @@ interface MessageListProps {
   activeTools: ActiveToolStatus[];
   onRegenerate: () => void;
   onSelectPrompt: (prompt: string) => void;
+  onSubmitChoice: (submission: ChoiceSubmission) => void;
 }
 
 const STARTER_PROMPTS = [
@@ -129,6 +135,7 @@ export function MessageList({
   activeTools,
   onRegenerate,
   onSelectPrompt,
+  onSubmitChoice,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -207,6 +214,8 @@ export function MessageList({
           const isUser = msg.role === "user";
           const isLastAssistant = !isUser && index === messages.length - 1;
           const isMsgStreaming = isLastAssistant && isStreaming;
+          const choiceCard = msg.metadata?.choice_card;
+          const quickReplies = msg.metadata?.quick_replies ?? [];
 
           if (isUser) {
             return (
@@ -263,7 +272,9 @@ export function MessageList({
                       : undefined
                 }
                 isStreaming={isMsgStreaming}
-                hasFinalContent={msg.content.trim().length > 0}
+                hasFinalContent={
+                  msg.content.trim().length > 0 || Boolean(choiceCard)
+                }
               />
 
               <div>
@@ -275,11 +286,38 @@ export function MessageList({
                     {msg.content}
                   </ReactMarkdown>
                 ) : (
-                  isMsgStreaming && (
+                  isMsgStreaming &&
+                  !choiceCard && (
                     <span className="inline-block w-2 h-4 bg-blue-500 rounded-full animate-pulse" />
                   )
                 )}
               </div>
+
+              {choiceCard && (
+                <ChoiceCardWidget
+                  card={choiceCard}
+                  disabled={isStreaming}
+                  onSubmit={onSubmitChoice}
+                />
+              )}
+
+              {isLastAssistant &&
+                !isMsgStreaming &&
+                quickReplies.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {quickReplies.slice(0, 5).map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        disabled={isStreaming}
+                        onClick={() => onSelectPrompt(chip)}
+                        className="h-9 px-3.5 rounded-full text-xs font-medium bg-black/4 dark:bg-white/7 text-neutral-700 dark:text-neutral-200 border border-black/8 dark:border-white/10 hover:border-blue-500/45 hover:bg-blue-500/10 hover:text-blue-600 dark:hover:text-blue-400 active:scale-[0.98] transition-all cursor-pointer"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
               {msg.content && !isMsgStreaming && (
                 <div className="mt-3 pt-2 border-t border-black/5 dark:border-white/8 flex items-center justify-between text-xs text-neutral-400">

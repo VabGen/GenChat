@@ -11,7 +11,11 @@ import {
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchAuthState, loginWithSed, logoutFromSed } from "./api/auth";
+import {
+  fetchAuthState,
+  loginWithSed,
+  logoutFromSed,
+} from "./api/auth";
 import { ChatInput } from "./components/ChatInput";
 import { KnowledgeStudio } from "./components/KnowledgeStudio";
 import { MessageList } from "./components/MessageList";
@@ -55,6 +59,7 @@ export function App() {
     attachFiles,
     removePendingAttachment,
     sendMessage,
+    submitChoiceResponse,
     stopGeneration,
     regenerateLastResponse,
   } = useChat();
@@ -256,12 +261,13 @@ export function App() {
                                     <FileText className="w-4 h-4 text-blue-500 shrink-0" />
                                   )}
                                   <div className="min-w-0 flex-1">
-                                    <p className="font-medium truncate">
+                                  <p className="font-medium truncate">
                                       {att.filename}
                                     </p>
                                     <p className="text-[11px] text-neutral-400">
                                       {formatFileSize(att.size_bytes)}
                                     </p>
+
                                   </div>
                                 </div>
                               ))}
@@ -320,6 +326,9 @@ export function App() {
                 activeTools={activeTools}
                 onRegenerate={() => void regenerateLastResponse()}
                 onSelectPrompt={(prompt) => void sendMessage(prompt)}
+                onSubmitChoice={(submission) =>
+                  void submitChoiceResponse(submission)
+                }
               />
 
               <ChatInput

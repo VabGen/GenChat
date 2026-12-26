@@ -38,7 +38,7 @@ SSE_HEARTBEAT_INTERVAL_SEC = 10.0
 
 @router.post(
     "/stream",
-    summary="Отправить сообщение и получить ответ ассистента потоком (SSE)",
+    summary="Отправить сообщение или выбор Choice Card и получить ответ ассистента потоком (SSE)",
 )
 async def stream_chat_message(
     payload: SendMessageRequest,
@@ -52,9 +52,14 @@ async def stream_chat_message(
         user_id=user_id,
         content=payload.content,
         session_id=payload.session_id,
-        attachment_ids=payload.attachment_ids,
+        attachment_ids=tuple(payload.attachment_ids),
         access_context=access,
         session_cookie=session_cookie,
+        choice_response=(
+            payload.choice_response.model_dump()
+            if payload.choice_response is not None
+            else None
+        ),
     )
 
     async def event_generator() -> AsyncIterator[str]:

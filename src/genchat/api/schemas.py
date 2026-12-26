@@ -1,7 +1,5 @@
-# src/genchat/api/schemas.py
-
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,6 +8,42 @@ from genchat.domain import AttachmentStatus, Role
 
 KnowledgeDomainLiteral = Literal["tnpa", "style_exemplar", "reference"]
 KnowledgeStatusLiteral = Literal["draft", "active", "deprecated", "archived"]
+
+
+class ChoiceOptionSchema(BaseModel):
+    """Вариант ответа в карточке выбора."""
+
+    id: str = Field(..., min_length=1, max_length=64)
+    label: str = Field(..., min_length=1, max_length=60)
+    description: str = Field(default="", max_length=160)
+
+
+class ChoiceQuestionSchema(BaseModel):
+    """Отдельный вопрос внутри карточки выбора."""
+
+    id: str = Field(..., min_length=1, max_length=64)
+    question: str = Field(..., min_length=1, max_length=300)
+    options: list[ChoiceOptionSchema] = Field(..., min_length=2, max_length=6)
+    multiple: bool = False
+    required: bool = True
+
+
+class ChoiceSubmissionSchema(BaseModel):
+    """Зафиксированный ответ пользователя на карточку выбора (Receipt State)."""
+
+    card_id: str
+    answers: dict[str, list[str]]
+    summary_text: str
+
+
+class ChoiceCardSchema(BaseModel):
+    """Интерактивная карточка выбора (Tool-Driven Generative UI)."""
+
+    card_id: str
+    title: str = Field(..., min_length=1, max_length=120)
+    questions: list[ChoiceQuestionSchema] = Field(..., min_length=1, max_length=5)
+    fallback_text: str = ""
+    submission: ChoiceSubmissionSchema | None = None
 
 
 class AttachmentResponse(BaseModel):
@@ -42,6 +76,10 @@ class SendMessageRequest(BaseModel):
         default_factory=list,
         description="Список ID предварительно загруженных вложений",
     )
+    choice_response: ChoiceSubmissionSchema | None = Field(
+        default=None,
+        description="Структурированный выбор пользователя по карточке Choice Card",
+    )
 
 
 class ChatMessageResponse(BaseModel):
@@ -54,6 +92,7 @@ class ChatMessageResponse(BaseModel):
     content: str
     attachment_ids: list[UUID]
     tokens_used: int | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -101,7 +140,7 @@ class DocumentStyleProfileSchema(BaseModel):
     font_family: str = "Times New Roman"
     font_size_pt: float = 14.0
     line_spacing: float = 1.15
-    margins_mm: list[int] = Field(default_factory=lambda: [20, 15, 20, 30])
+    margins_mm: list[int] = Field(default_factory=lambda: [20, 20, 20, 20])
     tone: str = "официально-деловой"
     header_template: str = ""
     salutation_pattern: str = ""

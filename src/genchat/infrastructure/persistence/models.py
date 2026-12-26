@@ -1,9 +1,10 @@
 # src/genchat/infrastructure/persistence/models.py
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -66,6 +67,14 @@ class ChatMessageModel(Base):
     )
 
     session: Mapped[ChatSessionModel] = relationship(back_populates="messages")
+
+    metadata_: Mapped[dict[str, Any]] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
 
     __table_args__ = (
         Index("ix_chat_messages_session_id_created_at", "session_id", "created_at"),

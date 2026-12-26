@@ -1,5 +1,6 @@
 # src/genchat/infrastructure/ai/agent.py
 
+import json
 import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
@@ -25,6 +26,7 @@ from genchat.infrastructure.ai.payloads import (
     build_virtual_files,
 )
 from genchat.infrastructure.ai.tools import build_knowledge_tools
+from genchat.infrastructure.ai.ui_tools import build_generative_ui_tools
 from genchat.infrastructure.mcp import SedMcpToolkitProvider
 from genchat.infrastructure.storage import (
     IMAGE_CONTENT_TYPES,
@@ -54,6 +56,11 @@ DEFAULT_SYSTEM_PROMPT = """Ты — интеллектуальный AI-асси
    - Если пользователь явно просит сформировать, создать или скачать документ в формате Word (`.docx`), вызови `create_word_document` (передав чистовой текст документа без служебной карточки источников) и включи в итоговый ответ возвращённую ссылку для скачивания.
 5. **Интеграция с СЭД (внешние инструменты MCP):**
    - Для проверки данных в учётных системах и СЭД (остатки, карточки документов, статусы согласования и др.) используй доступные инструменты СЭД (например, `checkStock` и другие подключённые MCP-инструменты).
+6. **Интерактивные карточки выбора (Choice Cards) и чипы быстрого ответа (Quick Replies):**
+   - Когда пользователю нужно сделать выбор из фиксированного набора (2–6 вариантов: например, уточнить тип документа СЭД, выбрать вариант позиции ответа на письмо, выбрать период или шаблон), **НЕ выводи текстовый список «1. … 2. … 3. …»** и не проси пользователя «написать цифру». Вызови инструмент `present_choice_card`!
+   - **Когда НЕ использовать `present_choice_card`:** для открытых вопросов, требующих свободного ввода текста, для паролей/секретов и для подтверждения необратимого удаления данных.
+   - После вызова `present_choice_card` не перечисляй те же варианты повторно в тексте — дай лишь краткую вводную фразу (1 предложение).
+   - После содержательного развёрнутого ответа (когда уместно предложить 2–4 логичных следующих шага в 1 клик, например «Сформировать Word (.docx)» или «Показать ссылки на нормы») можешь вызвать `suggest_quick_replies`.
 
 Правила оформления ответа (обязательно):
 - Структурируй ответ с помощью подзаголовков (`###`), нумерованных и маркированных списков.
@@ -99,8 +106,24 @@ def _extract_final_ai_text(output: Any) -> str:
     return ""
 
 
+def _parse_tool_output_dict(raw_output: Any) -> dict[str, Any] | None:
+    """Извлекает словарь результата из ToolMessage или dict события on_tool_end."""
+    if isinstance(raw_output, dict):
+        return raw_output
+    content = getattr(raw_output, "content", None)
+    if isinstance(content, dict):
+        return content
+    if isinstance(content, str):
+        try:
+            parsed = json.loads(content)
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
 class DeepChatAgent:
-    """Адаптер над deepagents с поддержкой Vision, StateBackend и корпоративной БЗ."""
+    """Адаптер над deepagents с поддержкой Vision, Generative UI и корпоративной БЗ."""
 
     def __init__(
         self,
@@ -132,7 +155,7 @@ class DeepChatAgent:
         access_context: AccessContext | None = None,
         session_cookie: str | None = None,
     ) -> AsyncIterator[AgentStreamEvent]:
-        """Запускает deepagent и транслирует рассуждения, шаги и итоговый ответ."""
+        """Запускает deepagent и транслирует рассуждения, шаги, UI-карточки и итоговый ответ."""
         lc_messages = await build_langchain_messages(
             messages=messages,
             attachments=attachments,
@@ -167,6 +190,8 @@ class DeepChatAgent:
                 else []
             )
 
+            ui_tools = build_generative_ui_tools()
+
             sed_tools = (
                 await self._sed_mcp_provider.get_tools_for_user(
                     access_context,
@@ -176,7 +201,7 @@ class DeepChatAgent:
                 else []
             )
 
-            all_tools = [*kb_tools, *sed_tools]
+            all_tools = [*kb_tools, *ui_tools, *sed_tools]
 
             graph = create_deep_agent(
                 model=self._model,
@@ -258,6 +283,23 @@ class DeepChatAgent:
                 )
 
             elif kind == "on_tool_end":
+                if name == "present_choice_card":
+                    card_payload = _parse_tool_output_dict(data.get("output"))
+                    if card_payload is not None:
+                        yield AgentStreamEvent(
+                            type="choice_card",
+                            metadata={"card": card_payload},
+                        )
+                elif name == "suggest_quick_replies":
+                    replies_payload = _parse_tool_output_dict(data.get("output"))
+                    if replies_payload is not None:
+                        chips = replies_payload.get("chips")
+                        if isinstance(chips, list) and chips:
+                            yield AgentStreamEvent(
+                                type="quick_replies",
+                                metadata={"chips": chips},
+                            )
+
                 yield AgentStreamEvent(
                     type="tool_result",
                     content=name,

@@ -1,37 +1,75 @@
-export type Role = "system" | "user" | "assistant";
+export type MessageRole = "system" | "user" | "assistant";
 
-export type AttachmentStatus = "pending" | "ready" | "failed";
+export interface ActiveToolStatus {
+  name: string;
+  label: string;
+  state: "running" | "done";
+}
+
+export interface ChoiceOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface ChoiceQuestion {
+  id: string;
+  question: string;
+  options: ChoiceOption[];
+  multiple: boolean;
+  required: boolean;
+}
+
+export interface ChoiceSubmission {
+  card_id: string;
+  answers: Record<string, string[]>;
+  summary_text: string;
+}
+
+export interface ChoiceCardData {
+  card_id: string;
+  title: string;
+  questions: ChoiceQuestion[];
+  fallback_text?: string;
+  submission?: ChoiceSubmission | null;
+}
+
+export interface MessageMetadata {
+  choice_card?: ChoiceCardData;
+  choice_response?: ChoiceSubmission;
+  quick_replies?: string[];
+}
 
 export interface AttachmentItem {
   id: string;
   filename: string;
   content_type: string;
   size_bytes: number;
-  status: AttachmentStatus;
+  status: "pending" | "processing" | "ready" | "error";
   error_message: string | null;
   created_at: string;
 }
 
-export interface PendingAttachment extends AttachmentItem {
+export interface PendingAttachment {
+  id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
   previewUrl?: string;
-}
-
-export interface ActiveToolStatus {
-  name: string;
-  label: string;
-  state: "running" | "completed";
 }
 
 export interface ChatMessageItem {
   id: string;
-  role: Role;
+  role: MessageRole;
   content: string;
+  attachment_ids: string[];
+  attachments?: PendingAttachment[];
+  tokens_used: number | null;
+  metadata?: MessageMetadata;
+  created_at: string;
   thinking?: string;
   toolSteps?: ActiveToolStatus[];
-  attachment_ids: string[];
-  tokens_used: number | null;
-  created_at: string;
-  attachments?: PendingAttachment[];
+  isStreaming?: boolean;
 }
 
 export interface SessionSummary {
@@ -48,45 +86,26 @@ export interface SessionDetail {
   created_at: string;
 }
 
-export interface SendMessagePayload {
+export type StreamEventType =
+  | "status"
+  | "thinking"
+  | "tool_call"
+  | "tool_result"
+  | "choice_card"
+  | "quick_replies"
+  | "token"
+  | "done"
+  | "error";
+
+export interface StreamEvent {
+  type: StreamEventType;
   content: string;
-  session_id: string | null;
-  attachment_ids: string[];
+  metadata: Record<string, unknown>;
 }
 
-export type StreamEvent =
-  | {
-      type: "status";
-      content: string;
-      metadata: { session_id?: string; title?: string; [key: string]: unknown };
-    }
-  | {
-      type: "thinking";
-      content: string;
-      metadata: Record<string, unknown>;
-    }
-  | {
-      type: "token";
-      content: string;
-      metadata: Record<string, unknown>;
-    }
-  | {
-      type: "tool_call";
-      content: string;
-      metadata: { input?: unknown; [key: string]: unknown };
-    }
-  | {
-      type: "tool_result";
-      content: string;
-      metadata: Record<string, unknown>;
-    }
-  | {
-      type: "done";
-      content: string;
-      metadata: { tokens_used?: number | null; [key: string]: unknown };
-    }
-  | {
-      type: "error";
-      content: string;
-      metadata: Record<string, unknown>;
-    };
+export interface SendMessagePayload {
+  content: string;
+  session_id?: string | null;
+  attachment_ids: string[];
+  choice_response?: ChoiceSubmission | null;
+}

@@ -1,6 +1,6 @@
 # src/genchat/application/interfaces/repositories.py
 
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from genchat.domain import Attachment, ChatSession
@@ -29,6 +29,13 @@ class ChatSessionRepository(Protocol):
     async def delete(self, session_id: UUID) -> None:
         """Удаляет сессию по идентификатору."""
         ...
+
+    async def save_message_metadata(
+        self,
+        session_id: UUID,
+        message_id: UUID,
+        metadata: dict[str, Any],
+    ) -> None: ...
 
 
 class AttachmentRepository(Protocol):

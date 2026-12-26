@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError,
-  deleteSession as apiDeleteSession,
-  fetchAttachmentMeta,
+  deleteSession,
   fetchSessionDetail,
   fetchSessions,
   uploadAttachment,
@@ -11,33 +9,28 @@ import { streamChatCompletion } from "../api/stream";
 import type {
   ActiveToolStatus,
   ChatMessageItem,
+  ChoiceCardData,
+  ChoiceSubmission,
   PendingAttachment,
   SessionSummary,
 } from "../types/chat";
 
-function mapToolNameToLabel(toolName: string): string {
-  switch (toolName) {
-    case "read_full_document":
-      return "Изучаю полное содержание прикреплённых документов";
-    case "search_knowledge_base":
-      return "Анализирую факты, связи и правила в документах";
-    case "read_file":
-    case "grep":
-      return "Проверяю детали текста в документах";
-    case "ls":
-    case "glob":
-      return "Проверяю состав вложений";
-    case "search_corporate_knowledge":
-      return "Ищу нормы и инструкции в Базе Знаний";
-    case "prepare_correspondence_reply":
-      return "Подбираю нормативную базу и образцы стиля писем";
-    case "create_word_document":
-      return "Формирую файл Word (.docx) по стандартам оформления";
-    case "checkStock":
-      return "Проверяю остатки и данные в СЭД";
-    default:
-      return `Обращаюсь к системе СЭД (${toolName})`;
-  }
+const TOOL_LABELS: Record<string, string> = {
+  search_knowledge_base: "Поиск по файлам диалога",
+  read_full_document: "Чтение документа целиком",
+  search_corporate_knowledge: "Поиск по корпоративной Базе Знаний",
+  prepare_correspondence_reply: "Подбор норм и образцов оформления",
+  create_word_document: "Формирование файла Word (.docx)",
+  present_choice_card: "Формирование карточки выбора",
+  suggest_quick_replies: "Подготовка быстрых подсказок",
+};
+
+function formatToolLabel(name: string): string {
+  return TOOL_LABELS[name] ?? `Инструмент СЭД: ${name}`;
+}
+
+function createTempId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export function useChat() {
@@ -57,13 +50,20 @@ export function useChat() {
   const [error, setError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const loadedAttachmentsCacheRef = useRef<Map<string, PendingAttachment>>(
+    new Map(),
+  );
 
   const loadSessions = useCallback(async () => {
     try {
       const list = await fetchSessions();
       setSessions(list);
     } catch (err) {
-      console.error("Не удалось загрузить список диалогов:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось загрузить историю диалогов.",
+      );
     }
   }, []);
 
@@ -84,48 +84,25 @@ export function useChat() {
     try {
       const detail = await fetchSessionDetail(sessionId);
       setActiveSessionId(detail.id);
+      setMessages(detail.messages);
+      setPendingAttachments([]);
 
-      const allIds = Array.from(
-        new Set([
-          ...detail.attachment_ids,
-          ...detail.messages.flatMap((m) => m.attachment_ids),
-        ]),
+      const hydrated: PendingAttachment[] = detail.attachment_ids.map(
+        (attId, index) =>
+          loadedAttachmentsCacheRef.current.get(attId) ?? {
+            id: attId,
+            filename: `Документ сессии #${index + 1}`,
+            content_type: "application/octet-stream",
+            size_bytes: 0,
+          },
       );
-      const attachmentMap = new Map<string, PendingAttachment>();
-
-      await Promise.all(
-        allIds.map(async (attId) => {
-          try {
-            const meta = await fetchAttachmentMeta(attId);
-            attachmentMap.set(attId, meta);
-          } catch {
-            // Пропускаем удалённый файл
-          }
-        }),
-      );
-
-      setSessionAttachments(
-        detail.attachment_ids
-          .map((id) => attachmentMap.get(id))
-          .filter((item): item is PendingAttachment => Boolean(item)),
-      );
-
-      const enrichedMessages: ChatMessageItem[] = detail.messages.map(
-        (msg) => ({
-          ...msg,
-          attachments: msg.attachment_ids
-            .map((id) => attachmentMap.get(id))
-            .filter((item): item is PendingAttachment => Boolean(item)),
-        }),
-      );
-
-      setMessages(enrichedMessages);
+      setSessionAttachments(hydrated);
     } catch (err) {
-      const message =
-        err instanceof ApiError
+      setError(
+        err instanceof Error
           ? err.message
-          : "Не удалось загрузить историю диалога.";
-      setError(message);
+          : "Не удалось загрузить выбранную сессию.",
+      );
     } finally {
       setIsLoadingSession(false);
     }
@@ -139,6 +116,7 @@ export function useChat() {
     setActiveSessionId(null);
     setMessages([]);
     setSessionAttachments([]);
+    setPendingAttachments([]);
     setActiveTools([]);
     setError(null);
   }, []);
@@ -146,15 +124,15 @@ export function useChat() {
   const removeSession = useCallback(
     async (sessionId: string) => {
       try {
-        await apiDeleteSession(sessionId);
+        await deleteSession(sessionId);
         setSessions((prev) => prev.filter((item) => item.id !== sessionId));
         if (activeSessionId === sessionId) {
           startNewChat();
         }
       } catch (err) {
-        const message =
-          err instanceof ApiError ? err.message : "Не удалось удалить диалог.";
-        setError(message);
+        setError(
+          err instanceof Error ? err.message : "Не удалось удалить диалог.",
+        );
       }
     },
     [activeSessionId, startNewChat],
@@ -174,12 +152,21 @@ export function useChat() {
           : undefined;
 
         const uploaded = await uploadAttachment(file);
-        setPendingAttachments((prev) => [...prev, { ...uploaded, previewUrl }]);
+        const item: PendingAttachment = {
+          id: uploaded.id,
+          filename: uploaded.filename,
+          content_type: uploaded.content_type,
+          size_bytes: uploaded.size_bytes,
+          previewUrl,
+        };
+        loadedAttachmentsCacheRef.current.set(item.id, item);
+
+        setPendingAttachments((prev) => [...prev, item]);
       }
     } catch (err) {
-      const message =
-        err instanceof ApiError ? err.message : "Не удалось загрузить файл.";
-      setError(message);
+      setError(
+        err instanceof Error ? err.message : "Ошибка при загрузке файла.",
+      );
     } finally {
       setIsUploading(false);
     }
@@ -195,20 +182,21 @@ export function useChat() {
     });
   }, []);
 
-  const stopGeneration = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setIsStreaming(false);
-    setActiveTools([]);
-  }, []);
+  const executeStreamTurn = useCallback(
+    async (params: {
+      text: string;
+      choiceResponse?: ChoiceSubmission | null;
+      overrideSessionId?: string | null;
+      overrideAttachments?: PendingAttachment[];
+    }) => {
+      const trimmed = params.text.trim();
+      const choiceResponse = params.choiceResponse ?? null;
+      const attachmentsToUse = params.overrideAttachments ?? pendingAttachments;
 
-  const sendMessage = useCallback(
-    async (rawText: string, overrideAttachments?: PendingAttachment[]) => {
-      const attachmentsToSend = overrideAttachments ?? pendingAttachments;
-      const trimmed = rawText.trim();
-      if ((!trimmed && attachmentsToSend.length === 0) || isStreaming) {
+      if (
+        (!trimmed && attachmentsToUse.length === 0 && !choiceResponse) ||
+        isStreaming
+      ) {
         return;
       }
 
@@ -216,58 +204,67 @@ export function useChat() {
       setIsStreaming(true);
       setActiveTools([]);
 
-      if (!overrideAttachments) {
-        setPendingAttachments([]);
-      }
+      const targetSessionId =
+        params.overrideSessionId !== undefined
+          ? params.overrideSessionId
+          : activeSessionId;
 
-      if (attachmentsToSend.length > 0) {
-        setSessionAttachments((prev) => {
-          const existingIds = new Set(prev.map((a) => a.id));
-          const added = attachmentsToSend.filter((a) => !existingIds.has(a.id));
-          return [...prev, ...added];
-        });
-      }
+      const userDisplayContent = choiceResponse
+        ? choiceResponse.summary_text || trimmed || "Выбор подтверждён"
+        : trimmed;
 
-      const nowIso = new Date().toISOString();
-      const userMessageId = `temp-user-${crypto.randomUUID()}`;
-      const assistantMessageId = `temp-assistant-${crypto.randomUUID()}`;
-
-      const optimisticUserMessage: ChatMessageItem = {
-        id: userMessageId,
+      const userMessage: ChatMessageItem = {
+        id: createTempId("user"),
         role: "user",
-        content: trimmed,
-        attachment_ids: attachmentsToSend.map((a) => a.id),
+        content: userDisplayContent,
+        attachment_ids: attachmentsToUse.map((a) => a.id),
         tokens_used: null,
-        created_at: nowIso,
-        attachments: attachmentsToSend,
+        metadata: choiceResponse ? { choice_response: choiceResponse } : {},
+        created_at: new Date().toISOString(),
       };
 
-      const optimisticAssistantMessage: ChatMessageItem = {
-        id: assistantMessageId,
+      const assistantTempId = createTempId("assistant");
+      const assistantPlaceholder: ChatMessageItem = {
+        id: assistantTempId,
         role: "assistant",
         content: "",
         attachment_ids: [],
         tokens_used: null,
-        created_at: nowIso,
+        metadata: {},
+        created_at: new Date().toISOString(),
+        thinking: "",
+        toolSteps: [],
+        isStreaming: true,
       };
 
-      setMessages((prev) => [
-        ...prev,
-        optimisticUserMessage,
-        optimisticAssistantMessage,
-      ]);
+      setMessages((prev) => [...prev, userMessage, assistantPlaceholder]);
+
+      if (attachmentsToUse.length > 0) {
+        setSessionAttachments((prev) => {
+          const existingIds = new Set(prev.map((a) => a.id));
+          const uniqueNew = attachmentsToUse.filter(
+            (a) => !existingIds.has(a.id),
+          );
+          return [...prev, ...uniqueNew];
+        });
+      }
+
+      if (!params.overrideAttachments) {
+        setPendingAttachments([]);
+      }
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      let resolvedSessionId = activeSessionId;
+      let resolvedSessionId = targetSessionId;
 
       try {
         const stream = streamChatCompletion({
           payload: {
             content: trimmed,
-            session_id: activeSessionId,
-            attachment_ids: attachmentsToSend.map((a) => a.id),
+            session_id: targetSessionId,
+            attachment_ids: attachmentsToUse.map((a) => a.id),
+            choice_response: choiceResponse,
           },
           signal: controller.signal,
         });
@@ -275,109 +272,234 @@ export function useChat() {
         for await (const event of stream) {
           if (event.type === "status" && event.content === "session_ready") {
             const newId = event.metadata.session_id;
-            const newTitle =
-              event.metadata.title ?? (trimmed.slice(0, 60) || "Новый диалог");
-            if (typeof newId === "string" && newId !== resolvedSessionId) {
+            const newTitle = event.metadata.title;
+            if (typeof newId === "string") {
               resolvedSessionId = newId;
               setActiveSessionId(newId);
-              setSessions((prev) => {
-                if (prev.some((s) => s.id === newId)) return prev;
-                return [
-                  { id: newId, title: newTitle, created_at: nowIso },
+              if (!targetSessionId) {
+                setSessions((prev) => [
+                  {
+                    id: newId,
+                    title:
+                      typeof newTitle === "string" ? newTitle : "Новый диалог",
+                    created_at: new Date().toISOString(),
+                  },
                   ...prev,
-                ];
-              });
+                ]);
+              }
             }
           } else if (event.type === "thinking") {
             setMessages((prev) =>
               prev.map((msg) =>
-                msg.id === assistantMessageId
+                msg.id === assistantTempId
                   ? { ...msg, thinking: (msg.thinking ?? "") + event.content }
                   : msg,
               ),
             );
-          } else if (event.type === "token") {
+          } else if (event.type === "tool_call") {
+            const toolName = event.content;
+            const stepItem: ActiveToolStatus = {
+              name: toolName,
+              label: formatToolLabel(toolName),
+              state: "running",
+            };
+            setActiveTools((prev) =>
+              prev.some((t) => t.name === toolName && t.state === "running")
+                ? prev
+                : [...prev, stepItem],
+            );
             setMessages((prev) =>
               prev.map((msg) =>
-                msg.id === assistantMessageId
-                  ? { ...msg, content: msg.content + event.content }
+                msg.id === assistantTempId
+                  ? {
+                      ...msg,
+                      toolSteps: [...(msg.toolSteps ?? []), stepItem],
+                    }
                   : msg,
               ),
             );
-          } else if (event.type === "tool_call") {
-            const newStep: ActiveToolStatus = {
-              name: event.content,
-              label: mapToolNameToLabel(event.content),
-              state: "running",
-            };
-            setActiveTools((prev) => [...prev, newStep]);
-            setMessages((prev) =>
-              prev.map((msg) => {
-                if (msg.id !== assistantMessageId) return msg;
-                // Если модель написала вводную фразу перед вызовом тула — переносим её в ход рассуждений
-                const movedPrelude = msg.content.trim();
-                const updatedThinking = movedPrelude
-                  ? [msg.thinking, movedPrelude].filter(Boolean).join("\n\n")
-                  : msg.thinking;
-                return {
-                  ...msg,
-                  content: "",
-                  thinking: updatedThinking,
-                  toolSteps: [...(msg.toolSteps ?? []), newStep],
-                };
-              }),
-            );
           } else if (event.type === "tool_result") {
+            const toolName = event.content;
             setActiveTools((prev) =>
               prev.map((t) =>
-                t.name === event.content && t.state === "running"
-                  ? { ...t, state: "completed" }
-                  : t,
+                t.name === toolName ? { ...t, state: "done" } : t,
               ),
             );
             setMessages((prev) =>
               prev.map((msg) =>
-                msg.id === assistantMessageId
+                msg.id === assistantTempId
                   ? {
                       ...msg,
                       toolSteps: (msg.toolSteps ?? []).map((t) =>
-                        t.name === event.content && t.state === "running"
-                          ? { ...t, state: "completed" }
-                          : t,
+                        t.name === toolName ? { ...t, state: "done" } : t,
                       ),
                     }
                   : msg,
               ),
             );
+          } else if (event.type === "choice_card") {
+            const rawCard = event.metadata.card as ChoiceCardData | undefined;
+            if (rawCard && typeof rawCard === "object") {
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantTempId
+                    ? {
+                        ...msg,
+                        metadata: {
+                          ...(msg.metadata ?? {}),
+                          choice_card: rawCard,
+                        },
+                      }
+                    : msg,
+                ),
+              );
+            }
+          } else if (event.type === "quick_replies") {
+            const rawChips = event.metadata.chips;
+            if (Array.isArray(rawChips)) {
+              const chips = rawChips.filter(
+                (item): item is string => typeof item === "string",
+              );
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantTempId
+                    ? {
+                        ...msg,
+                        metadata: {
+                          ...(msg.metadata ?? {}),
+                          quick_replies: chips,
+                        },
+                      }
+                    : msg,
+                ),
+              );
+            }
+          } else if (event.type === "token") {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantTempId
+                  ? { ...msg, content: msg.content + event.content }
+                  : msg,
+              ),
+            );
+          } else if (event.type === "done") {
+            const rawTokens = event.metadata.tokens_used;
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantTempId
+                  ? {
+                      ...msg,
+                      isStreaming: false,
+                      tokens_used:
+                        typeof rawTokens === "number" ? rawTokens : null,
+                    }
+                  : msg,
+              ),
+            );
           } else if (event.type === "error") {
-            setError(event.content);
+            setError(event.content || "Ошибка генерации ответа.");
           }
         }
       } catch (err) {
-        if ((err as Error).name === "AbortError") {
-          return;
+        if ((err as Error).name !== "AbortError") {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Потеряно соединение с сервером при генерации ответа.",
+          );
         }
-        const message =
-          err instanceof ApiError
-            ? err.message
-            : "Произошла ошибка при получении ответа от модели.";
-        setError(message);
       } finally {
-        abortControllerRef.current = null;
         setIsStreaming(false);
         setActiveTools([]);
+        abortControllerRef.current = null;
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantTempId ? { ...msg, isStreaming: false } : msg,
+          ),
+        );
+        if (resolvedSessionId) {
+          void loadSessions();
+        }
       }
     },
-    [activeSessionId, isStreaming, pendingAttachments],
+    [activeSessionId, isStreaming, loadSessions, pendingAttachments],
   );
+
+  const sendMessage = useCallback(
+    async (text: string) => {
+      await executeStreamTurn({ text });
+    },
+    [executeStreamTurn],
+  );
+
+  const submitChoiceResponse = useCallback(
+    async (submission: ChoiceSubmission) => {
+      if (isStreaming) return;
+
+      // Мгновенно переводим карточку в Receipt State в интерфейсе
+      setMessages((prev) =>
+        prev.map((msg) => {
+          const card = msg.metadata?.choice_card;
+          if (!card || card.card_id !== submission.card_id) {
+            return msg;
+          }
+          return {
+            ...msg,
+            metadata: {
+              ...(msg.metadata ?? {}),
+              choice_card: {
+                ...card,
+                submission,
+              },
+            },
+          };
+        }),
+      );
+
+      await executeStreamTurn({
+        text: submission.summary_text,
+        choiceResponse: submission,
+      });
+    },
+    [executeStreamTurn, isStreaming],
+  );
+
+  const stopGeneration = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setIsStreaming(false);
+      setActiveTools([]);
+    }
+  }, []);
+
   const regenerateLastResponse = useCallback(async () => {
     if (isStreaming || messages.length === 0) return;
+
     const lastUserIndex = [...messages].map((m) => m.role).lastIndexOf("user");
     if (lastUserIndex === -1) return;
+
     const lastUserMessage = messages[lastUserIndex];
     setMessages((prev) => prev.slice(0, lastUserIndex));
-    await sendMessage(lastUserMessage.content, lastUserMessage.attachments);
-  }, [isStreaming, messages, sendMessage]);
+
+    const restoredAttachments: PendingAttachment[] =
+      lastUserMessage.attachment_ids.map(
+        (id, idx) =>
+          loadedAttachmentsCacheRef.current.get(id) ?? {
+            id,
+            filename: `Файл #${idx + 1}`,
+            content_type: "application/octet-stream",
+            size_bytes: 0,
+          },
+      );
+
+    await executeStreamTurn({
+      text: lastUserMessage.content,
+      choiceResponse: lastUserMessage.metadata?.choice_response ?? null,
+      overrideAttachments: restoredAttachments,
+    });
+  }, [executeStreamTurn, isStreaming, messages]);
+
   return {
     sessions,
     activeSessionId,
@@ -397,6 +519,7 @@ export function useChat() {
     attachFiles,
     removePendingAttachment,
     sendMessage,
+    submitChoiceResponse,
     stopGeneration,
     regenerateLastResponse,
   };

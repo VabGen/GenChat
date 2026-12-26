@@ -1,6 +1,6 @@
 # src/genchat/infrastructure/persistence/repositories.py
 
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -84,6 +84,23 @@ class SqlAlchemyChatSessionRepository:
         await self._session.execute(stmt)
         await self._session.commit()
 
+    async def save_message_metadata(
+        self,
+        session_id: UUID,
+        message_id: UUID,
+        metadata: dict[str, Any],
+    ) -> None:
+        """Обновляет JSONB-метаданные сообщения (фиксация Receipt State карточки выбора)."""
+        stmt = select(ChatMessageModel).where(
+            ChatMessageModel.id == message_id,
+            ChatMessageModel.session_id == session_id,
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        if model is not None:
+            model.metadata_ = dict(metadata)
+            await self._session.commit()
+
     @staticmethod
     def _to_domain(model: ChatSessionModel) -> ChatSession:
         messages = [
@@ -94,6 +111,7 @@ class SqlAlchemyChatSessionRepository:
                 attachment_ids=tuple(UUID(att_id) for att_id in msg.attachment_ids),
                 created_at=msg.created_at,
                 tokens_used=msg.tokens_used,
+                metadata=dict(msg.metadata_ or {}),
             )
             for msg in model.messages
         ]
@@ -119,6 +137,7 @@ class SqlAlchemyChatSessionRepository:
             attachment_ids=[str(att_id) for att_id in message.attachment_ids],
             tokens_used=message.tokens_used,
             created_at=message.created_at,
+            metadata_=dict(message.metadata or {}),
         )
 
 

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid7
 
 Role = Literal["system", "user", "assistant"]
@@ -18,6 +18,7 @@ class ChatMessage:
     attachment_ids: tuple[UUID, ...] = ()
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     tokens_used: int | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
